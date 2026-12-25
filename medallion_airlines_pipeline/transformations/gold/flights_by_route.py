@@ -1,0 +1,35 @@
+# GOLD LAYER — business aggregate 2: operating performance per origin-destination route.
+# One row per route per year with flight counts, average delays, delayed flights and
+# the on-time percentage, over completed (non-cancelled, non-diverted) flights only.
+
+from pyspark import pipelines as dp  # Spark Declarative Pipelines dataset decorators
+from pyspark.sql import functions as F  # count(), avg(), sum(), when(), round()
+
+
+@dp.materialized_view(  # materialized view: rebuilt/incrementally refreshed from silver
+    name="workspace.gold.flights_by_route",  # publish into the gold schema
+    comment=(
+        "Route KPIs over completed flights: totals, delayed flights, "
+        "average arrival/departure delay and on-time percentage."
+    ),
+    cluster_by=["route"],  # liquid clustering on the route filter column
+)
+def flights_by_route():
+    completed_df = (  # keep only completed flights: metrics exclude cancelled and diverted ones
+        spark.read.table("workspace.silver.flights_cleaned")
+        .filter((F.col("cancelled") == 0) & (F.col("diverted") == 0))
+    )
+    return (
+        completed_df
+        .groupBy("route", "origin", "dest", "year")  # one row per origin-destination route per flight year
+        .agg(
+            F.count("*").alias("total_flights"),  # flights flown on the route
+            F.round(F.avg("arr_delay"), 2).alias("avg_arr_delay_min"),   # average arrival delay in minutes
+            F.round(F.avg("dep_delay"), 2).alias("avg_dep_delay_min"),   # average departure delay in minutes
+            F.sum(F.when(F.col("is_delayed"), 1).otherwise(0)).alias("delayed_flights"),  # late arrivals on the route
+        )
+        .withColumn(  # on-time share = non-delayed flights / total flights, in percent
+            "on_time_pct",
+            F.round(100 * (F.col("total_flights") - F.col("delayed_flights")) / F.col("total_flights"), 2),
+        )
+    )
