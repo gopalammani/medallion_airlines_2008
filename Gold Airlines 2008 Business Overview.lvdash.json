@@ -1,0 +1,1338 @@
+{
+  "datasets": [
+    {
+      "name": "carrier_metrics",
+      "displayName": "Carrier Metrics",
+      "config": {
+        "version": "1.1",
+        "source": "workspace.gold.flights_2008_by_carrier_month",
+        "dimensions": [
+          {
+            "name": "Carrier",
+            "expr": "unique_carrier"
+          },
+          {
+            "name": "Month",
+            "expr": "month"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Flights",
+            "expr": "SUM(`total_flights`)"
+          },
+          {
+            "name": "Delayed Flights",
+            "expr": "SUM(delayed_flights)"
+          },
+          {
+            "name": "On-Time %",
+            "expr": "100.0 * (SUM(total_flights) - SUM(delayed_flights)) / SUM(total_flights)"
+          },
+          {
+            "name": "Delayed %",
+            "expr": "100.0 * SUM(delayed_flights) / SUM(total_flights)"
+          },
+          {
+            "name": "Avg Arrival Delay (min)",
+            "expr": "SUM(total_flights * avg_arr_delay_min) / SUM(total_flights)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "flight_outcomes",
+      "displayName": "Flight Outcomes",
+      "config": {
+        "version": "1.1",
+        "source": "workspace.silver.flights_2008_cleaned",
+        "dimensions": [
+          {
+            "name": "Outcome",
+            "expr": "delay_category"
+          },
+          {
+            "name": "Month",
+            "expr": "month"
+          },
+          {
+            "name": "Origin",
+            "expr": "origin"
+          },
+          {
+            "name": "Dest",
+            "expr": "dest"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Flights",
+            "expr": "COUNT(1)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "delay_causes",
+      "displayName": "Delay Causes",
+      "config": {
+        "version": "1.1",
+        "source": "workspace.gold.flights_2008_by_delay_cause",
+        "dimensions": [
+          {
+            "name": "Delay Cause",
+            "expr": "delay_cause"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Delay Minutes",
+            "expr": "SUM(`total_delay_min`)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "carrier_month_trend",
+      "displayName": "Carrier Month Trend (Top 6)",
+      "queryLines": [
+        "-- monthly on-time % for the top 6 carriers by completed flights in 2008\n",
+        "WITH top_carriers AS (\n",
+        "  SELECT unique_carrier FROM workspace.gold.flights_2008_by_carrier_month\n",
+        "  GROUP BY unique_carrier ORDER BY SUM(total_flights) DESC LIMIT 6\n",
+        ")\n",
+        "SELECT m.unique_carrier, MAKE_DATE(2008, m.month, 1) AS month_start, m.month, m.on_time_pct\n",
+        "FROM workspace.gold.flights_2008_by_carrier_month AS m\n",
+        "INNER JOIN top_carriers AS t ON m.unique_carrier = t.unique_carrier\n",
+        "ORDER BY month_start, m.unique_carrier"
+      ]
+    },
+    {
+      "name": "top_routes",
+      "displayName": "Top 15 Busiest Routes",
+      "queryLines": [
+        "-- top 15 busiest routes of 2008\n",
+        "SELECT origin, dest, total_flights FROM (\n",
+        "  SELECT origin, dest, total_flights,\n",
+        "  ROW_NUMBER() OVER (ORDER BY total_flights DESC) AS rn\n",
+        "  FROM workspace.gold.flights_2008_by_route\n",
+        ")\n",
+        "WHERE rn <= 15"
+      ]
+    },
+    {
+      "name": "worst_routes",
+      "displayName": "Most Delay-Prone Routes (>=500 flights)",
+      "queryLines": [
+        "-- all 2008 routes with >= 500 flights; the widget ranks the top 10 by avg delay\n",
+        "SELECT route, origin, dest, total_flights, avg_arr_delay_min, on_time_pct\n",
+        "FROM workspace.gold.flights_2008_by_route\n",
+        "WHERE total_flights >= 500"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "network_overview_2008",
+      "displayName": "2008 Flight Network Overview",
+      "layout": [
+        {
+          "widget": {
+            "name": "filter_carrier",
+            "queries": [
+              {
+                "name": "carrier_domain",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "Carrier",
+                      "expression": "`Carrier`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "trend_carrier_domain",
+                "query": {
+                  "datasetName": "carrier_month_trend",
+                  "fields": [
+                    {
+                      "name": "unique_carrier",
+                      "expression": "`unique_carrier`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Carrier"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "Carrier",
+                    "queryName": "carrier_domain"
+                  },
+                  {
+                    "fieldName": "unique_carrier",
+                    "queryName": "trend_carrier_domain"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_month",
+            "queries": [
+              {
+                "name": "carrier_month_domain",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "Month",
+                      "expression": "`Month`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "trend_month_domain",
+                "query": {
+                  "datasetName": "carrier_month_trend",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "outcome_month_domain",
+                "query": {
+                  "datasetName": "flight_outcomes",
+                  "fields": [
+                    {
+                      "name": "Month",
+                      "expression": "`Month`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Month"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "Month",
+                    "queryName": "carrier_month_domain"
+                  },
+                  {
+                    "fieldName": "month",
+                    "queryName": "trend_month_domain"
+                  },
+                  {
+                    "fieldName": "Month",
+                    "queryName": "outcome_month_domain"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_origin",
+            "queries": [
+              {
+                "name": "top_routes_origin_domain",
+                "query": {
+                  "datasetName": "top_routes",
+                  "fields": [
+                    {
+                      "name": "origin",
+                      "expression": "`origin`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "worst_routes_origin_domain",
+                "query": {
+                  "datasetName": "worst_routes",
+                  "fields": [
+                    {
+                      "name": "origin",
+                      "expression": "`origin`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "outcome_origin_domain",
+                "query": {
+                  "datasetName": "flight_outcomes",
+                  "fields": [
+                    {
+                      "name": "Origin",
+                      "expression": "`Origin`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Origin"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "origin",
+                    "queryName": "top_routes_origin_domain"
+                  },
+                  {
+                    "fieldName": "origin",
+                    "queryName": "worst_routes_origin_domain"
+                  },
+                  {
+                    "fieldName": "Origin",
+                    "queryName": "outcome_origin_domain"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_dest",
+            "queries": [
+              {
+                "name": "top_routes_dest_domain",
+                "query": {
+                  "datasetName": "top_routes",
+                  "fields": [
+                    {
+                      "name": "dest",
+                      "expression": "`dest`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "worst_routes_dest_domain",
+                "query": {
+                  "datasetName": "worst_routes",
+                  "fields": [
+                    {
+                      "name": "dest",
+                      "expression": "`dest`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "outcome_dest_domain",
+                "query": {
+                  "datasetName": "flight_outcomes",
+                  "fields": [
+                    {
+                      "name": "Dest",
+                      "expression": "`Dest`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Destination"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "dest",
+                    "queryName": "top_routes_dest_domain"
+                  },
+                  {
+                    "fieldName": "dest",
+                    "queryName": "worst_routes_dest_domain"
+                  },
+                  {
+                    "fieldName": "Dest",
+                    "queryName": "outcome_dest_domain"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_outcome",
+            "queries": [
+              {
+                "name": "outcome_domain",
+                "query": {
+                  "datasetName": "flight_outcomes",
+                  "fields": [
+                    {
+                      "name": "Outcome",
+                      "expression": "`Outcome`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Outcome"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "Outcome",
+                    "queryName": "outcome_domain"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "page_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Airline Network Performance — 2008\n",
+                "KPIs and charts over the medallion gold layer (ASA airlines 2008 on-time performance). Metrics count completed flights only; a flight is delayed when it arrives more than 0 minutes late. Delay-cause minutes come from the carrier, weather, NAS, security, and late-aircraft cause fields recorded since 2003.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_flights",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "total_flights_m",
+                      "expression": "MEASURE(`Total Flights`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "Completed flights",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "total_flights_m",
+                  "displayName": "Completed flights",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_ontime",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "ontime_m",
+                      "expression": "MEASURE(`On-Time %`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "On-time %",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "ontime_m",
+                  "displayName": "On-time %",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_delayed",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "delayed_m",
+                      "expression": "MEASURE(`Delayed %`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "Delayed %",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "delayed_m",
+                  "displayName": "Delayed %",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_avg_delay",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "avgdelay_m",
+                      "expression": "MEASURE(`Avg Arrival Delay (min)`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "frame": {
+                "title": "Avg arrival delay (min)",
+                "showTitle": true
+              },
+              "encodings": {
+                "value": {
+                  "fieldName": "avgdelay_m",
+                  "displayName": "Avg arrival delay (min)",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "monthly_ontime_trend",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_month_trend",
+                  "fields": [
+                    {
+                      "name": "month_start",
+                      "expression": "`month_start`"
+                    },
+                    {
+                      "name": "unique_carrier",
+                      "expression": "`unique_carrier`"
+                    },
+                    {
+                      "name": "ontime_avg",
+                      "expression": "AVG(`on_time_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "frame": {
+                "title": "Monthly on-time % — top 6 carriers",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "month_start",
+                  "displayName": "Month",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "ontime_avg",
+                  "displayName": "On-time %",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "unique_carrier",
+                  "displayName": "Carrier",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 8,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "outcome_pie",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "flight_outcomes",
+                  "fields": [
+                    {
+                      "name": "outcome",
+                      "expression": "`Outcome`"
+                    },
+                    {
+                      "name": "flights_m",
+                      "expression": "MEASURE(`Flights`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "frame": {
+                "title": "Flight outcome mix (all flights)",
+                "showTitle": true
+              },
+              "encodings": {
+                "angle": {
+                  "fieldName": "flights_m",
+                  "displayName": "Flights",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "outcome",
+                  "displayName": "Outcome",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "mark": {
+                "innerRadius": 0
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 7,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "flights_by_carrier",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "carrier",
+                      "expression": "`Carrier`"
+                    },
+                    {
+                      "name": "flights_m",
+                      "expression": "MEASURE(`Total Flights`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Completed flights by carrier",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "carrier",
+                  "displayName": "Carrier",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 12
+                    },
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "flights_m"
+                      }
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "flights_m",
+                  "displayName": "Completed flights",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "ontime_by_carrier",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "carrier",
+                      "expression": "`Carrier`"
+                    },
+                    {
+                      "name": "ontime_m",
+                      "expression": "MEASURE(`On-Time %`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "On-time % by carrier",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "carrier",
+                  "displayName": "Carrier",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 12
+                    },
+                    "sort": {
+                      "by": "measure",
+                      "measure": {
+                        "fieldName": "ontime_m"
+                      }
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "ontime_m",
+                  "displayName": "On-time %",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 13,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "route_flow_sankey",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "top_routes",
+                  "fields": [
+                    {
+                      "name": "origin",
+                      "expression": "`origin`"
+                    },
+                    {
+                      "name": "dest",
+                      "expression": "`dest`"
+                    },
+                    {
+                      "name": "flights",
+                      "expression": "SUM(`total_flights`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "sankey",
+              "frame": {
+                "title": "Flight volume flow — top 15 routes (origin to destination)",
+                "showTitle": true
+              },
+              "encodings": {
+                "stages": [
+                  {
+                    "fieldName": "origin",
+                    "displayName": "Origin"
+                  },
+                  {
+                    "fieldName": "dest",
+                    "displayName": "Destination"
+                  }
+                ],
+                "value": {
+                  "fieldName": "flights",
+                  "displayName": "Completed flights"
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 19,
+            "width": 8,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "worst_routes_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "worst_routes",
+                  "fields": [
+                    {
+                      "name": "route",
+                      "expression": "`route`"
+                    },
+                    {
+                      "name": "avg_delay",
+                      "expression": "AVG(`avg_arr_delay_min`)"
+                    },
+                    {
+                      "name": "route_flights",
+                      "expression": "AVG(`total_flights`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Most delay-prone routes (min 500 flights)",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "route",
+                  "displayName": "Route",
+                  "scale": {
+                    "type": "categorical",
+                    "categorySize": {
+                      "type": "number-of-categories",
+                      "number": 10
+                    },
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "avg_delay"
+                      }
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "avg_delay",
+                  "displayName": "Avg arrival delay (min)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    }
+                  }
+                },
+                "extra": [
+                  {
+                    "fieldName": "route_flights",
+                    "displayName": "Flights on route"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 19,
+            "width": 4,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "carrier_scorecard",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "carrier_metrics",
+                  "fields": [
+                    {
+                      "name": "carrier",
+                      "expression": "`Carrier`"
+                    },
+                    {
+                      "name": "flights_m",
+                      "expression": "MEASURE(`Total Flights`)"
+                    },
+                    {
+                      "name": "delayed_pct_m",
+                      "expression": "MEASURE(`Delayed %`)"
+                    },
+                    {
+                      "name": "ontime_m",
+                      "expression": "MEASURE(`On-Time %`)"
+                    },
+                    {
+                      "name": "avg_delay_m",
+                      "expression": "MEASURE(`Avg Arrival Delay (min)`)"
+                    },
+                    {
+                      "name": "delayed_flights_m",
+                      "expression": "MEASURE(`Delayed Flights`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "frame": {
+                "title": "Carrier scorecard",
+                "showTitle": true
+              },
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "carrier",
+                    "displayName": "Carrier"
+                  },
+                  {
+                    "fieldName": "flights_m",
+                    "displayName": "Completed flights",
+                    "format": {
+                      "type": "number-plain",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "delayed_flights_m",
+                    "displayName": "Delayed flights",
+                    "format": {
+                      "type": "number-plain",
+                      "abbreviation": "compact",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "delayed_pct_m",
+                    "displayName": "Delayed %",
+                    "format": {
+                      "type": "number-plain",
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "ontime_m",
+                    "displayName": "On-time %",
+                    "format": {
+                      "type": "number-plain",
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "avg_delay_m",
+                    "displayName": "Avg arrival delay (min)",
+                    "format": {
+                      "type": "number-plain",
+                      "abbreviation": "none",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  }
+                ],
+                "rowOrder": [
+                  {
+                    "by": "column-reversed",
+                    "field": {
+                      "index": 1
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 26,
+            "width": 8,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "delay_cause_bar",
+            "queries": [
+              {
+                "name": "main",
+                "query": {
+                  "datasetName": "delay_causes",
+                  "fields": [
+                    {
+                      "name": "delay_cause",
+                      "expression": "`Delay Cause`"
+                    },
+                    {
+                      "name": "delay_minutes_m",
+                      "expression": "MEASURE(`Total Delay Minutes`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "frame": {
+                "title": "Total delay minutes by cause",
+                "showTitle": true
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "delay_cause",
+                  "displayName": "Delay cause",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "measure-reversed",
+                      "measure": {
+                        "fieldName": "delay_minutes_m"
+                      }
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "delay_minutes_m",
+                  "displayName": "Total delay minutes",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 26,
+            "width": 4,
+            "height": 7
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ]
+}
